@@ -151,7 +151,7 @@ export default function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
           @group(0) @binding(2) var<storage, read_write> cellStateOut: array<u32>;
 
           fn cellIndex(cell: vec2u) -> u32 {
-            return (cell.y % u32(grid.y)) * u32(grid.x) + (cell.x % u32(grid.x));
+            return cell.y * u32(grid.x) + cell.x;
           }
 
           fn cellActive(x: u32, y: u32) -> u32 {
@@ -161,15 +161,23 @@ export default function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
           @compute
           @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
           fn computeMain(@builtin(global_invocation_id) cell: vec3u) {
-            // Determine how many active neighbors this cell has.
-            let activeNeighbors = cellActive(cell.x+1, cell.y+1) +
-                                  cellActive(cell.x+1, cell.y) +
-                                  cellActive(cell.x+1, cell.y-1) +
-                                  cellActive(cell.x, cell.y-1) +
-                                  cellActive(cell.x-1, cell.y-1) +
-                                  cellActive(cell.x-1, cell.y) +
-                                  cellActive(cell.x-1, cell.y+1) +
-                                  cellActive(cell.x, cell.y+1);
+            // Partial workgroups extend beyond the grid for some slider values.
+            let size = vec2u(grid);
+            if (any(cell.xy >= size)) {
+              return;
+            }
+
+            // Wrap neighbors at the edges without unsigned subtraction below zero.
+            let previousCell = (cell.xy + size - vec2u(1u)) % size;
+            let nextCell = (cell.xy + vec2u(1u)) % size;
+            let activeNeighbors = cellActive(previousCell.x, previousCell.y) +
+                                  cellActive(cell.x, previousCell.y) +
+                                  cellActive(nextCell.x, previousCell.y) +
+                                  cellActive(previousCell.x, cell.y) +
+                                  cellActive(nextCell.x, cell.y) +
+                                  cellActive(previousCell.x, nextCell.y) +
+                                  cellActive(cell.x, nextCell.y) +
+                                  cellActive(nextCell.x, nextCell.y);
 
             let i = cellIndex(cell.xy);
 
@@ -325,22 +333,22 @@ export default function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
       const UPDATE_INTERVAL = 200 // Update every 200ms (5 times/sec)
       let step = 0 // Track how many simulation steps have been run
 
-      const render = () => {
+      const render = (advance: boolean) => {
         canvas.width = canvas.clientWidth * devicePixelRatio
         canvas.height = canvas.clientHeight * devicePixelRatio
 
-        // Start a render pass
         const encoder = device.createCommandEncoder()
 
-        const computePass = encoder.beginComputePass()
+        if (advance) {
+          const computePass = encoder.beginComputePass()
+          computePass.setPipeline(simulationPipeline)
+          computePass.setBindGroup(0, bindGroups[step % 2])
 
-        computePass.setPipeline(simulationPipeline)
-        computePass.setBindGroup(0, bindGroups[step % 2])
-
-        const workgroupCount = Math.ceil(GRID_SIZE / WORKGROUP_SIZE)
-        computePass.dispatchWorkgroups(workgroupCount, workgroupCount)
-
-        computePass.end()
+          const workgroupCount = Math.ceil(GRID_SIZE / WORKGROUP_SIZE)
+          computePass.dispatchWorkgroups(workgroupCount, workgroupCount)
+          computePass.end()
+          step++
+        }
 
         const pass = encoder.beginRenderPass({
           colorAttachments: [
@@ -353,8 +361,6 @@ export default function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
           ],
         })
 
-        step++ // Increment the step count
-
         // Draw the grid.
         pass.setPipeline(cellPipeline)
         pass.setBindGroup(0, bindGroups[step % 2])
@@ -366,10 +372,12 @@ export default function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
         device.queue.submit([encoder.finish()])
       }
 
+      // Draw the initial grid even when the size changes while paused.
+      render(false)
       renderInterval = window.setInterval(() => {
         if (pauseRef.current) return
         try {
-          render()
+          render(true)
         } catch {
           showFallback()
         }
@@ -396,7 +404,12 @@ export default function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
   return (
     <>
       <div className="flex justify-center">
-        <canvas ref={canvasRef} className="aspect-square w-2/4"></canvas>
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label="Conway’s Game of Life simulation"
+          className="aspect-square w-2/4"
+        />
       </div>
       <div className="mt-6 flex justify-center">
         <div className="join">
@@ -430,6 +443,7 @@ export default function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
         Grid size: {gridSize}
         <input
           type="range"
+          aria-label="Grid size"
           className="range ml-4"
           min="16"
           max="128"

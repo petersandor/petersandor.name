@@ -1,3 +1,6 @@
+import '@/css/prism.css'
+import 'katex/dist/katex.css'
+import { components } from '@/components/MDXComponents'
 import { Authors, allAuthors } from 'contentlayer/generated'
 import { MDXLayoutRenderer } from 'pliny/mdx-components'
 import AuthorLayout from '@/layouts/AuthorLayout'
@@ -13,7 +16,7 @@ export default function Page() {
   return (
     <>
       <AuthorLayout content={mainContent}>
-        <MDXLayoutRenderer code={author.body.code} />
+        <MDXLayoutRenderer code={author.body.code} components={components} toc={author.toc} />
       </AuthorLayout>
     </>
   )

@@ -1,28 +1,15 @@
-import { promises as fs } from 'fs'
 import { unstable_cache } from 'next/cache'
-import Calendar, {
-  type Props as ActivityCalendarProps,
-  type ThemeInput,
-} from 'react-activity-calendar'
+import type { Activity, Props as ActivityCalendarProps, ThemeInput } from 'react-activity-calendar'
+import activity2023 from '@/data/github-calendar/github-activity-2023.json'
+import activity2024 from '@/data/github-calendar/github-activity-2024.json'
+import activity2025 from '@/data/github-calendar/github-activity-2025.json'
+import ActivityCalendar from './ActivityCalendar'
 
-export interface Activity {
-  date: string
-  count: number
-  level: 0 | 1 | 2 | 3 | 4
-}
-
-export type Year = number | 'last'
+export type Year = number | `${number}` | 'last'
 
 export interface ApiResponse {
-  total: {
-    [year: number]: number
-    [year: string]: number // 'lastYear;
-  }
-  contributions: Array<Activity>
-}
-
-export interface ApiErrorResponse {
-  error: string
+  total: Record<string, number>
+  contributions: Activity[]
 }
 
 export interface Props extends Omit<ActivityCalendarProps, 'data'> {
@@ -61,7 +48,7 @@ export const transformData = (
       throw Error(`Required property "date: YYYY-MM-DD" missing or invalid. Got: ${d.date}`)
     }
 
-    if (typeof d.level !== 'number' || d.level < 0 || d.level > 4) {
+    if (typeof d.level !== 'number' || !Number.isInteger(d.level) || d.level < 0 || d.level > 4) {
       throw Error(
         `Required property "level: 0 | 1 | 2 | 3 | 4" missing or invalid: Got: ${d.level}.`
       )
@@ -74,57 +61,27 @@ export const transformData = (
 const isRecord = (o: unknown): o is Record<string, unknown> =>
   Object.prototype.toString.call(o) === '[object Object]'
 
-async function loadLocalCalendarData(username: string, year: Year): Promise<ApiResponse> {
-  let data: ApiResponse
+// Bundle the archived years into the server build so regeneration uses the same
+// data as prerendering, including on hosts with a separate function filesystem.
+const snapshots = new Map<string, ApiResponse>([
+  ['2023', activity2023],
+  ['2024', activity2024],
+  ['2025', activity2025],
+])
 
-  try {
-    console.log('Loading GitHub activity data from local file')
-
-    data = JSON.parse(
-      await fs.readFile(
-        process.cwd() + `/data/github-calendar/github-activity-${year}.json`,
-        'utf8'
-      )
+const fetchCalendarData = unstable_cache(
+  async (username: string, year: Year): Promise<ApiResponse> => {
+    const url = new URL(
+      encodeURIComponent(username),
+      'https://github-contributions-api.jogruber.de/v4/'
     )
-
-    console.log('Successfully loaded GitHub activity data from local file')
-  } catch (error) {
-    throw Error(`Unable to load GitHub activity file: ${error}`)
-  }
-
-  return data
-}
-
-async function fetchCalendarData(username: string, year: Year): Promise<ApiResponse> {
-  let data: ApiResponse | ApiErrorResponse
-
-  try {
-    data = await loadLocalCalendarData(username, year)
-  } catch (error) {
-    console.warn('Falling back to API data:', error)
-
-    const apiUrl = 'https://github-contributions-api.jogruber.de/v4/'
-    const response = await fetch(`${apiUrl}${username}?y=${year}`)
-    data = await response.json()
-
-    if (!response.ok) {
-      throw Error(
-        `Fetching GitHub contribution data for "${username}" failed: ${
-          (data as ApiErrorResponse).error
-        }`
-      )
-    }
-  }
-
-  return data as ApiResponse
-}
-
-const getGitHubCalendarData = unstable_cache(
-  async (username: string, year: Year) => fetchCalendarData(username, year),
+    url.searchParams.set('y', String(year))
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000) })
+    if (!response.ok) throw new Error(`GitHub activity request failed (${response.status})`)
+    return response.json()
+  },
   ['github-calendar'],
-  {
-    revalidate: 3600 * 24,
-  }
+  { revalidate: 3600 * 24 }
 )
 
 async function GitHubCalendar({
@@ -140,7 +97,9 @@ async function GitHubCalendar({
   let data: ApiResponse
 
   try {
-    data = await getGitHubCalendarData(username, year)
+    const snapshot =
+      username.toLowerCase() === 'petersandor' ? snapshots.get(String(year)) : undefined
+    data = snapshot ?? (await fetchCalendarData(username, year))
   } catch {
     if (throwOnError) {
       throw new Error('Error fetching GitHub contribution data.')
@@ -158,7 +117,7 @@ async function GitHubCalendar({
   const totalCount = year === 'last' ? data.total['lastYear'] : data.total[year]
 
   return (
-    <Calendar
+    <ActivityCalendar
       data={transformData(data.contributions, transformFn)}
       labels={Object.assign({}, defaultLabels, labels)}
       totalCount={transformFn && transformTotalCount ? undefined : totalCount}
