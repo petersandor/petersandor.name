@@ -7,8 +7,7 @@ import tagData from '@/app/tag-data.json'
 import { genPageMetadata } from '@/app/seo'
 import { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-
-const POSTS_PER_PAGE = 5
+import { POSTS_PER_PAGE } from '@/app/blog/pagination'
 
 export async function generateMetadata(props: {
   params: Promise<{ tag: string }>
@@ -18,12 +17,7 @@ export async function generateMetadata(props: {
   return genPageMetadata({
     title: tag,
     description: `${siteMetadata.title} ${tag} tagged content`,
-    alternates: {
-      canonical: './',
-      types: {
-        'application/rss+xml': `${siteMetadata.siteUrl}/tags/${tag}/feed.xml`,
-      },
-    },
+    feed: `/tags/${encodeURIComponent(tag)}/feed.xml`,
   })
 }
 

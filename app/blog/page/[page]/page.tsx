@@ -1,42 +1,26 @@
-import ListLayout from '@/layouts/ListLayoutWithTags'
-import { allCoreContent, sortPosts } from 'pliny/utils/contentlayer'
+import { allCoreContent } from 'pliny/utils/contentlayer'
 import { allBlogs } from 'contentlayer/generated'
 import { notFound } from 'next/navigation'
+import { genPageMetadata } from '@/app/seo'
+import BlogList from '../../BlogList'
+import { pageNumbers } from '../../pagination'
 
-const POSTS_PER_PAGE = 5
+type Props = { params: Promise<{ page: string }> }
 
-export const generateStaticParams = async () => {
-  const totalPages = Math.ceil(allCoreContent(allBlogs).length / POSTS_PER_PAGE)
-  const paths = Array.from({ length: totalPages }, (_, i) => ({ page: (i + 1).toString() }))
-
-  return paths
+export function generateStaticParams() {
+  return pageNumbers(allCoreContent(allBlogs).length).map((page) => ({ page: String(page) }))
 }
 
-export default async function Page(props: { params: Promise<{ page: string }> }) {
-  const params = await props.params
-  const posts = allCoreContent(sortPosts(allBlogs))
-  const pageNumber = Number(params.page)
-  const totalPages = Math.ceil(posts.length / POSTS_PER_PAGE)
+export async function generateMetadata({ params }: Props) {
+  const { page } = await params
+  return genPageMetadata({
+    title: page === '1' ? 'Blog' : `Blog – Page ${page}`,
+    canonical: page === '1' ? '/blog' : './',
+  })
+}
 
-  // Return 404 for invalid page numbers or empty pages
-  if (!/^[1-9]\d*$/.test(params.page) || pageNumber > totalPages) {
-    return notFound()
-  }
-  const initialDisplayPosts = posts.slice(
-    POSTS_PER_PAGE * (pageNumber - 1),
-    POSTS_PER_PAGE * pageNumber
-  )
-  const pagination = {
-    currentPage: pageNumber,
-    totalPages: totalPages,
-  }
-
-  return (
-    <ListLayout
-      posts={posts}
-      initialDisplayPosts={initialDisplayPosts}
-      pagination={pagination}
-      title="All Posts"
-    />
-  )
+export default async function Page({ params }: Props) {
+  const { page } = await params
+  if (!/^[1-9]\d*$/.test(page)) notFound()
+  return <BlogList page={Number(page)} />
 }

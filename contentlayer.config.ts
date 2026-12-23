@@ -23,6 +23,7 @@ import rehypeCitation from 'rehype-citation'
 import rehypePrismPlus from 'rehype-prism-plus'
 import rehypePresetMinify from 'rehype-preset-minify'
 import siteMetadata from './data/siteMetadata'
+import { getPostImages } from './lib/postImages'
 import { allCoreContent, sortPosts } from 'pliny/utils/contentlayer.js'
 
 export type BlogData = {
@@ -149,17 +150,24 @@ export const Blog = defineDocumentType(() => ({
     ...computedFields,
     structuredData: {
       type: 'json',
-      resolve: (doc) => ({
-        '@context': 'https://schema.org',
-        '@type': 'BlogPosting',
-        headline: doc.title,
-        datePublished: doc.date,
-        dateModified: doc.lastmod || doc.date,
-        description: doc.summary,
-        image: doc.images ? doc.images[0] : siteMetadata.socialBanner,
-        url: `${siteMetadata.siteUrl}/${doc._raw.flattenedPath}`,
-        author: doc.authors,
-      }),
+      resolve: (doc) => {
+        const images = getPostImages(doc.images, siteMetadata.socialBanner).map(
+          (src) => new URL(src, siteMetadata.siteUrl).href
+        )
+        return {
+          '@context': 'https://schema.org',
+          '@type': 'BlogPosting',
+          headline: doc.title,
+          datePublished: doc.date,
+          dateModified:
+            doc.lastmod && Date.parse(doc.lastmod) > Date.parse(doc.date) ? doc.lastmod : doc.date,
+          description: doc.summary?.trim() || `${doc.title} — ${siteMetadata.description}`,
+          image: images.length === 1 ? images[0] : images,
+          url: new URL(doc.canonicalUrl?.trim() || doc._raw.flattenedPath, siteMetadata.siteUrl)
+            .href,
+          author: doc.authors,
+        }
+      },
     },
   },
 }))
