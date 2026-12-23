@@ -20,7 +20,9 @@ Open [localhost:3000](http://localhost:3000). If you use another Node version ma
 
 Run `npm run generate:post` to create an MDX draft. Posts live in `data/blog` and author profiles in `data/authors`. A post’s path relative to `data/blog` becomes its URL under `/blog`. Keep published filenames stable. Set `draft: false` to publish.
 
-Register custom MDX components in `components/MDXComponents.tsx`. The site includes code highlighting, KaTeX, citations, GitHub alerts, contribution calendars and a WebGPU demo. Closed calendar years use snapshots in `data/github-calendar`. Unavailable tweet embeds link to the original post.
+Register custom MDX components in `components/MDXComponents.tsx`. The site includes code highlighting, KaTeX, citations, GitHub alerts, contribution calendars and a WebGPU demo. For a new archived year, add a snapshot to `data/github-calendar` and register it in `components/GitHubCalendar.tsx` so the server bundle includes it. Add the year to the snapshot checks in `scripts/smoke.mjs`.
+
+Use `<ThemedTweet id="…"/>` with the numeric post ID as a string. The server fetches [X oEmbed](https://docs.x.com/x-for-websites/oembed-api) data and revalidates it daily. Cards show the text, links, author and date without a widget script. If the post is unavailable, readers get a link to the original. Media and live engagement counts are available on X.
 
 ## Verification
 
@@ -35,7 +37,9 @@ npm run build
 npm run test:smoke
 ```
 
-Lint checks files without rewriting them. Type-checking generates Contentlayer documents and Next route types before running TypeScript. The build also writes global and per-tag RSS feeds. The smoke test starts and stops a local production server. To check a hosted deploy, pass its origin with `npm run test:smoke -- https://your-preview.netlify.app`. Use `npm run serve` to browse the production build manually.
+Lint checks files without rewriting them. Type-checking generates Contentlayer documents and Next route types before running TypeScript. The build also writes global and per-tag RSS feeds. The smoke test starts and stops a local production server. It checks all published pages and feeds, metadata, heading links, calendar snapshots and error routes. See the [deployment review](docs/deployment-review.md) for additional browser checks. To check a hosted deploy, pass its origin with `npm run test:smoke -- https://your-preview.netlify.app`. Use `npm run serve` to browse the production build manually.
+
+For embed changes, run `REQUIRE_X_EMBEDS=1 npm run test:smoke` after building. This treats a link-only fallback as a failure. The default check warns so a temporary X outage can’t block unrelated changes.
 
 Next runs with Webpack so the Contentlayer plugin can generate and watch content. Development generates the first set of documents before serving requests. SVG files are ordinary assets. The icons rendered as React components live in `components/social-icons`.
 
