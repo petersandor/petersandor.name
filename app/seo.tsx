@@ -5,18 +5,31 @@ interface PageSEOProps {
   title: string
   description?: string
   image?: string
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  [key: string]: any
+  canonical?: string
+  feed?: string
 }
 
-export function genPageMetadata({ title, description, image, ...rest }: PageSEOProps): Metadata {
+export function alternates(canonical = './', feed = siteMetadata.rss) {
+  return {
+    canonical,
+    types: { 'application/rss+xml': new URL(feed, siteMetadata.siteUrl).href },
+  }
+}
+
+export function genPageMetadata({
+  title,
+  description,
+  image,
+  canonical = './',
+  feed,
+}: PageSEOProps): Metadata {
   return {
     title,
     description: description || siteMetadata.description,
     openGraph: {
       title: `${title} | ${siteMetadata.title}`,
       description: description || siteMetadata.description,
-      url: './',
+      url: canonical,
       siteName: siteMetadata.title,
       images: image ? [image] : [siteMetadata.socialBanner],
       locale: 'en_US',
@@ -27,6 +40,6 @@ export function genPageMetadata({ title, description, image, ...rest }: PageSEOP
       card: 'summary_large_image',
       images: image ? [image] : [siteMetadata.socialBanner],
     },
-    ...rest,
+    alternates: alternates(canonical, feed),
   }
 }
