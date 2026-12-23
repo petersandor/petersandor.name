@@ -24,7 +24,6 @@ import rehypePrismPlus from 'rehype-prism-plus'
 import rehypePresetMinify from 'rehype-preset-minify'
 import siteMetadata from './data/siteMetadata'
 import { allCoreContent, sortPosts } from 'pliny/utils/contentlayer.js'
-import prettier from 'prettier'
 
 export type BlogData = {
   title: string
@@ -76,8 +75,8 @@ const computedFields: ComputedFields = {
 /**
  * Count the occurrences of all tags across blog posts and write to json file
  */
-async function createTagCount(allBlogs) {
-  const tagCount: Record<string, number> = {}
+function createTagCount(allBlogs: BlogData[]) {
+  const tagCount: Record<string, number> = Object.create(null)
   allBlogs.forEach((file) => {
     if (file.tags && (!isProduction || file.draft !== true)) {
       file.tags.forEach((tag) => {
@@ -90,8 +89,7 @@ async function createTagCount(allBlogs) {
       })
     }
   })
-  const formatted = await prettier.format(JSON.stringify(tagCount, null, 2), { parser: 'json' })
-  writeFileSync('./app/tag-data.json', formatted)
+  writeFileSync('./app/tag-data.json', JSON.stringify(tagCount, null, 2) + '\n')
 }
 
 function createSearchIndex(allBlogs) {
@@ -123,8 +121,6 @@ function createLastPostedTimestamp(allBlogs: BlogData[]) {
       }
       return prev
     }, new Date(0))
-
-  // console.log('Generating last post date...', lastPostedTimestamp)
 
   writeFileSync(
     './app/last-post-timestamp.json',
@@ -188,7 +184,10 @@ export const Authors = defineDocumentType(() => ({
 }))
 
 export default makeSource({
+  // TypeScript 6 resolves the generated alias relative to tsconfig.json without baseUrl.
+  disableImportAliasWarning: true,
   contentDirPath: 'data',
+  contentDirInclude: ['blog', 'authors'],
   documentTypes: [Blog, Authors],
   mdx: {
     cwd: process.cwd(),

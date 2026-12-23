@@ -48,9 +48,9 @@ const siteMetadata = {
     // posthogAnalytics: {
     //   posthogProjectApiKey: '', // e.g. 123e4567-e89b-12d3-a456-426614174000
     // },
-    googleAnalytics: {
-      googleAnalyticsId: 'G-J4NSYWG314', // e.g. G-XXXXXXX
-    },
+    googleAnalytics: process.env.NEXT_PUBLIC_GOOGLE_ANALYTICS_ID
+      ? { googleAnalyticsId: process.env.NEXT_PUBLIC_GOOGLE_ANALYTICS_ID }
+      : undefined,
   },
   newsletter: {
     // supports mailchimp, buttondown, convertkit, klaviyo, revue, emailoctopus, beehive

@@ -1,7 +1,6 @@
 import { promises as fs } from 'fs'
 import { unstable_cache } from 'next/cache'
 import Calendar, {
-  Skeleton,
   type Props as ActivityCalendarProps,
   type ThemeInput,
 } from 'react-activity-calendar'
@@ -142,7 +141,7 @@ async function GitHubCalendar({
 
   try {
     data = await getGitHubCalendarData(username, year)
-  } catch (error) {
+  } catch {
     if (throwOnError) {
       throw new Error('Error fetching GitHub contribution data.')
     } else {

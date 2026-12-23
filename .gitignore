@@ -47,3 +47,10 @@ yarn-error.log*
 
 # Contentlayer
 .contentlayer
+
+# Generated types, content indexes and local tooling
+next-env.d.ts
+*.tsbuildinfo
+/app/tag-data.json
+/.netlify/
+/certificates/

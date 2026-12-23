@@ -1,44 +1,55 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PlayIcon, PauseIcon, ArrowPathIcon } from '@heroicons/react/24/solid'
 import { useDebounce } from 'use-debounce'
-import { withErrorBoundary } from 'react-error-boundary'
 
 interface Props {
   defaultGridSize?: number
 }
 
-function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
+export default function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const pauseRef = useRef(false)
   const [isPaused, setIsPaused] = useState(false)
   const [resetCount, setResetCount] = useState(0)
-  const [error, setError] = useState('')
+  const [unavailable, setUnavailable] = useState(false)
   const [gridSize, setGridSize] = useState(defaultGridSize)
   const [gridSizeDebounced] = useDebounce(gridSize, 200)
 
   useEffect(() => {
-    const entry: GPU | null = typeof window !== 'undefined' ? navigator.gpu : null
+    const canvas = canvasRef.current
+    if (!canvas) return
 
-    if (!entry) {
-      throw new Error('WebGPU is not supported on this browser.')
+    let disposed = false
+    let renderInterval: number | undefined
+    let activeDevice: GPUDevice | undefined
+
+    function dispose() {
+      disposed = true
+      window.clearInterval(renderInterval)
+      activeDevice?.destroy()
+      activeDevice = undefined
     }
 
-    let renderIntervalRef: Parameters<typeof clearInterval>[0]
-    let deviceRef: GPUDevice
+    function showFallback() {
+      if (disposed) return
+      dispose()
+      setUnavailable(true)
+    }
 
-    const initGOL = async () => {
-      const adapter = await entry.requestAdapter()
+    const initGOL = async (retry = true): Promise<void> => {
+      const adapter = await navigator.gpu?.requestAdapter()
+      if (disposed) return
+      if (!adapter) return showFallback()
 
-      if (!adapter) {
-        setError('No adapter available')
-
-        return Promise.reject()
+      const device = await adapter.requestDevice()
+      // The grid may have been reset or unmounted while the request was pending.
+      if (disposed) {
+        device.destroy()
+        return
       }
-
-      const device = (deviceRef = await adapter?.requestDevice())
-      const canvas = canvasRef.current as HTMLCanvasElement
+      activeDevice = device
 
       const devicePixelRatio = window.devicePixelRatio || 1
       canvas.width = canvas.clientWidth * devicePixelRatio
@@ -46,13 +57,8 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
 
       // Canvas configuration
       const context = canvas.getContext('webgpu')
+      if (!context) return showFallback()
       const canvasFormat = navigator.gpu.getPreferredCanvasFormat()
-
-      if (!context) {
-        setError('WebGPU context is not available')
-
-        return Promise.reject()
-      }
 
       context.configure({
         device: device,
@@ -319,7 +325,7 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
       const UPDATE_INTERVAL = 200 // Update every 200ms (5 times/sec)
       let step = 0 // Track how many simulation steps have been run
 
-      function render() {
+      const render = () => {
         canvas.width = canvas.clientWidth * devicePixelRatio
         canvas.height = canvas.clientHeight * devicePixelRatio
 
@@ -339,7 +345,7 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
         const pass = encoder.beginRenderPass({
           colorAttachments: [
             {
-              view: context!.getCurrentTexture().createView(),
+              view: context.getCurrentTexture().createView(),
               loadOp: 'clear',
               clearValue: { r: 0, g: 0, b: 0, a: 1.0 },
               storeOp: 'store',
@@ -358,48 +364,34 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
         // End the render pass and submit the command buffer
         pass.end()
         device.queue.submit([encoder.finish()])
-        // requestAnimationFrame(render)
       }
 
-      renderIntervalRef = setInterval(() => {
-        if (pauseRef.current) {
-          return
+      renderInterval = window.setInterval(() => {
+        if (pauseRef.current) return
+        try {
+          render()
+        } catch {
+          showFallback()
         }
-
-        render()
       }, UPDATE_INTERVAL)
 
-      // render()
-
-      return device
+      const { reason } = await device.lost
+      if (disposed) return
+      window.clearInterval(renderInterval)
+      if (retry && reason !== 'destroyed') return initGOL(false)
+      showFallback()
     }
 
-    initGOL()
-      .then((device) => device.lost)
-      .then((info) => {
-        if (info.reason === 'destroyed') {
-          console.info(`WebGPU device was destroyed intentionally.`)
-        } else {
-          // try again
-          initGOL()
-          console.error(`WebGPU device was lost: ${info.message}`)
-        }
-      })
-
-    return () => {
-      deviceRef?.destroy()
-      clearInterval(renderIntervalRef)
-    }
-  }, [pauseRef, resetCount, gridSizeDebounced])
+    initGOL().catch(showFallback)
+    return dispose
+  }, [resetCount, gridSizeDebounced])
 
   const playPauseRendering = useCallback(() => {
     pauseRef.current = !pauseRef.current
     setIsPaused(pauseRef.current)
   }, [pauseRef, setIsPaused])
 
-  if (error) {
-    throw error
-  }
+  if (unavailable) return <WebGPUUnavailable />
 
   return (
     <>
@@ -425,7 +417,7 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
             type="button"
             className="btn join-item"
             onClick={() => {
-              setResetCount(resetCount + 1)
+              setResetCount((count) => count + 1)
               if (isPaused) playPauseRendering()
             }}
           >
@@ -450,8 +442,8 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
   )
 }
 
-export default withErrorBoundary(WebGPUGameOfLife, {
-  fallback: (
+function WebGPUUnavailable() {
+  return (
     <div className="alert alert-error">
       <svg
         width="48"
@@ -469,8 +461,8 @@ export default withErrorBoundary(WebGPUGameOfLife, {
       </svg>
       <div className="flex flex-col">
         <span>Error</span>
-        <span className="text-content2">Your browser/device doesn't support WebGPU</span>
+        <span className="text-content2">Your browser/device doesn&apos;t support WebGPU</span>
       </div>
     </div>
-  ),
-})
+  )
+}
