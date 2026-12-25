@@ -6,6 +6,7 @@
     "node": ">=24.15.0 <25"
   },
   "scripts": {
+    "prepare": "node .husky/install.mjs",
     "start": "npm run dev",
     "dev": "contentlayer2 build && next dev --webpack",
     "dev:ssl": "npm run dev -- --experimental-https",
@@ -13,6 +14,7 @@
     "serve": "next start",
     "analyze": "cross-env ANALYZE=true next build --webpack",
     "lint": "eslint . --max-warnings=0",
+    "format:check": "prettier --check .",
     "typecheck": "cross-env NODE_ENV=production contentlayer2 build && next typegen && tsc --noEmit",
     "test:smoke": "node scripts/smoke.mjs",
     "generate:post": "node scripts/compose.mjs",
@@ -79,7 +81,7 @@
       "eslint --fix",
       "prettier --write"
     ],
-    "*.{json,css,md,mdx}": "prettier --write"
+    "*.{json,css,md,mdx,yml,yaml}": "prettier --write"
   },
   "overrides": {
     "@opentelemetry/sdk-trace-node@1.30.1": {

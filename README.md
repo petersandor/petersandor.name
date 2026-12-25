@@ -16,6 +16,10 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). If you use another Node version manager, select the version in `.nvmrc` and skip `nvm use`. The first run downloads JetBrains Mono through Next’s font loader. `npm run dev:ssl` uses Next’s experimental local HTTPS support and may prompt to trust a development certificate.
 
+With npm lifecycle scripts enabled, `npm ci` installs the Husky pre-commit hook in a development checkout. If you use `ignore-scripts` or already installed dependencies, run `npm run prepare` once to enable the hook. Production installs (`npm ci --omit=dev`) and CI (`HUSKY=0`) skip hook setup.
+
+The hook runs lint-staged on staged files. CI checks formatting independently with `npm run format:check`. Prettier skips blog posts and archived calendar snapshots.
+
 ## Writing
 
 Run `npm run generate:post` to create an MDX draft. Posts live in `data/blog` and author profiles in `data/authors`. A post’s path relative to `data/blog` becomes its URL under `/blog`. Keep published filenames stable. Set `draft: false` to publish.
@@ -30,6 +34,7 @@ Run the same checks as GitHub Actions after `npm ci`.
 
 ```sh
 npm audit --audit-level=critical
+npm run format:check
 npm run lint
 npm test
 npm run typecheck
@@ -47,6 +52,8 @@ Next runs with Webpack so the Contentlayer plugin can generate and watch content
 
 Netlify builds with `npm run build`, publishes `.next` and selects Node from `.nvmrc`. Keep development dependencies available during the build. The [Netlify Next.js adapter](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/) handles the App Router and newsletter route.
 
-Keep private values in `.env.local` or the deployment environment. The tracked `.env` contains public configuration and placeholders. Buttondown uses `BUTTONDOWN_API_KEY` on the server. Giscus uses the public variables listed in `.env`. To opt into Google Analytics, set `NEXT_PUBLIC_GOOGLE_ANALYTICS_ID` in the desired build context. Public variables are visible in client code.
+Keep private values in `.env.local` or the deployment environment. The tracked `.env` contains public configuration and placeholders. Buttondown uses `BUTTONDOWN_API_KEY` on the server. Giscus uses the public variables listed in `.env`.
+
+To enable Google Analytics in production, set `NEXT_PUBLIC_GOOGLE_ANALYTICS_ID` to the GA4 measurement ID in [Netlify’s environment variables](https://docs.netlify.com/build/environment-variables/overview/). Give it a value only in the Production context. Leave deploy previews and branch deploys unset. Select the Builds scope if available, or keep the default All scopes. The next production build picks up the public ID and permits the tag script in the content security policy.
 
 See the [dependency review and rollout checklist](docs/maintenance.md) for compatibility decisions and pending work.
