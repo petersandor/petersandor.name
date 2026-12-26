@@ -61,6 +61,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang={siteMetadata.language}
+      data-scroll-behavior="smooth"
       className={`${jetbrainsMono.variable} scroll-smooth font-mono`}
       suppressHydrationWarning
     >

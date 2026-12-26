@@ -53,6 +53,10 @@ async function smoke(origin) {
   async function checkPage(path, { canonical = path, feed = '/feed.xml' } = {}) {
     const html = await get(path)
     const nodes = [...elements(fromHtmlIsomorphic(html))]
+    const root = nodes.find(({ tagName }) => tagName === 'html')?.properties
+    if (root?.className?.includes('scroll-smooth')) {
+      assert.equal(root.dataScrollBehavior, 'smooth', `Missing Next.js scroll marker at ${path}`)
+    }
     const links = nodes.filter((node) => node.tagName === 'link').map((node) => node.properties)
     const site = siteMetadata.siteUrl
     const canonicalUrl = new URL(canonical, site).href
