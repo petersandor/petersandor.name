@@ -212,5 +212,11 @@ async function smokeLocalBuild() {
 }
 
 const preview = process.argv[2]
-if (preview) await smoke(preview)
-else await smokeLocalBuild()
+try {
+  if (preview) await smoke(preview)
+  else await smokeLocalBuild()
+} catch (error) {
+  // Next's local server logs uncaught exceptions without setting a failing exit status.
+  console.error(error)
+  process.exitCode = 1
+}
