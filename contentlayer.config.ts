@@ -23,8 +23,8 @@ import rehypeCitation from 'rehype-citation'
 import rehypePrismPlus from 'rehype-prism-plus'
 import rehypePresetMinify from 'rehype-preset-minify'
 import siteMetadata from './data/siteMetadata'
+import { getPostImages } from './lib/postImages'
 import { allCoreContent, sortPosts } from 'pliny/utils/contentlayer.js'
-import prettier from 'prettier'
 
 export type BlogData = {
   title: string
@@ -76,8 +76,8 @@ const computedFields: ComputedFields = {
 /**
  * Count the occurrences of all tags across blog posts and write to json file
  */
-async function createTagCount(allBlogs) {
-  const tagCount: Record<string, number> = {}
+function createTagCount(allBlogs: BlogData[]) {
+  const tagCount: Record<string, number> = Object.create(null)
   allBlogs.forEach((file) => {
     if (file.tags && (!isProduction || file.draft !== true)) {
       file.tags.forEach((tag) => {
@@ -90,8 +90,7 @@ async function createTagCount(allBlogs) {
       })
     }
   })
-  const formatted = await prettier.format(JSON.stringify(tagCount, null, 2), { parser: 'json' })
-  writeFileSync('./app/tag-data.json', formatted)
+  writeFileSync('./app/tag-data.json', JSON.stringify(tagCount, null, 2) + '\n')
 }
 
 function createSearchIndex(allBlogs) {
@@ -124,8 +123,6 @@ function createLastPostedTimestamp(allBlogs: BlogData[]) {
       return prev
     }, new Date(0))
 
-  // console.log('Generating last post date...', lastPostedTimestamp)
-
   writeFileSync(
     './app/last-post-timestamp.json',
     JSON.stringify({ lastPostDate: lastPostedTimestamp })
@@ -153,17 +150,24 @@ export const Blog = defineDocumentType(() => ({
     ...computedFields,
     structuredData: {
       type: 'json',
-      resolve: (doc) => ({
-        '@context': 'https://schema.org',
-        '@type': 'BlogPosting',
-        headline: doc.title,
-        datePublished: doc.date,
-        dateModified: doc.lastmod || doc.date,
-        description: doc.summary,
-        image: doc.images ? doc.images[0] : siteMetadata.socialBanner,
-        url: `${siteMetadata.siteUrl}/${doc._raw.flattenedPath}`,
-        author: doc.authors,
-      }),
+      resolve: (doc) => {
+        const images = getPostImages(doc.images, siteMetadata.socialBanner).map(
+          (src) => new URL(src, siteMetadata.siteUrl).href
+        )
+        return {
+          '@context': 'https://schema.org',
+          '@type': 'BlogPosting',
+          headline: doc.title,
+          datePublished: doc.date,
+          dateModified:
+            doc.lastmod && Date.parse(doc.lastmod) > Date.parse(doc.date) ? doc.lastmod : doc.date,
+          description: doc.summary?.trim() || `${doc.title} — ${siteMetadata.description}`,
+          image: images.length === 1 ? images[0] : images,
+          url: new URL(doc.canonicalUrl?.trim() || doc._raw.flattenedPath, siteMetadata.siteUrl)
+            .href,
+          author: doc.authors,
+        }
+      },
     },
   },
 }))
@@ -188,7 +192,10 @@ export const Authors = defineDocumentType(() => ({
 }))
 
 export default makeSource({
+  // TypeScript 6 resolves the generated alias relative to tsconfig.json without baseUrl.
+  disableImportAliasWarning: true,
   contentDirPath: 'data',
+  contentDirInclude: ['blog', 'authors'],
   documentTypes: [Blog, Authors],
   mdx: {
     cwd: process.cwd(),

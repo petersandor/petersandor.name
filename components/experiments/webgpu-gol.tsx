@@ -1,44 +1,55 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PlayIcon, PauseIcon, ArrowPathIcon } from '@heroicons/react/24/solid'
 import { useDebounce } from 'use-debounce'
-import { withErrorBoundary } from 'react-error-boundary'
 
 interface Props {
   defaultGridSize?: number
 }
 
-function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
+export default function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const pauseRef = useRef(false)
   const [isPaused, setIsPaused] = useState(false)
   const [resetCount, setResetCount] = useState(0)
-  const [error, setError] = useState('')
+  const [unavailable, setUnavailable] = useState(false)
   const [gridSize, setGridSize] = useState(defaultGridSize)
   const [gridSizeDebounced] = useDebounce(gridSize, 200)
 
   useEffect(() => {
-    const entry: GPU | null = typeof window !== 'undefined' ? navigator.gpu : null
+    const canvas = canvasRef.current
+    if (!canvas) return
 
-    if (!entry) {
-      throw new Error('WebGPU is not supported on this browser.')
+    let disposed = false
+    let renderInterval: number | undefined
+    let activeDevice: GPUDevice | undefined
+
+    function dispose() {
+      disposed = true
+      window.clearInterval(renderInterval)
+      activeDevice?.destroy()
+      activeDevice = undefined
     }
 
-    let renderIntervalRef: Parameters<typeof clearInterval>[0]
-    let deviceRef: GPUDevice
+    function showFallback() {
+      if (disposed) return
+      dispose()
+      setUnavailable(true)
+    }
 
-    const initGOL = async () => {
-      const adapter = await entry.requestAdapter()
+    const initGOL = async (retry = true): Promise<void> => {
+      const adapter = await navigator.gpu?.requestAdapter()
+      if (disposed) return
+      if (!adapter) return showFallback()
 
-      if (!adapter) {
-        setError('No adapter available')
-
-        return Promise.reject()
+      const device = await adapter.requestDevice()
+      // The grid may have been reset or unmounted while the request was pending.
+      if (disposed) {
+        device.destroy()
+        return
       }
-
-      const device = (deviceRef = await adapter?.requestDevice())
-      const canvas = canvasRef.current as HTMLCanvasElement
+      activeDevice = device
 
       const devicePixelRatio = window.devicePixelRatio || 1
       canvas.width = canvas.clientWidth * devicePixelRatio
@@ -46,13 +57,8 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
 
       // Canvas configuration
       const context = canvas.getContext('webgpu')
+      if (!context) return showFallback()
       const canvasFormat = navigator.gpu.getPreferredCanvasFormat()
-
-      if (!context) {
-        setError('WebGPU context is not available')
-
-        return Promise.reject()
-      }
 
       context.configure({
         device: device,
@@ -145,7 +151,7 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
           @group(0) @binding(2) var<storage, read_write> cellStateOut: array<u32>;
 
           fn cellIndex(cell: vec2u) -> u32 {
-            return (cell.y % u32(grid.y)) * u32(grid.x) + (cell.x % u32(grid.x));
+            return cell.y * u32(grid.x) + cell.x;
           }
 
           fn cellActive(x: u32, y: u32) -> u32 {
@@ -155,15 +161,23 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
           @compute
           @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
           fn computeMain(@builtin(global_invocation_id) cell: vec3u) {
-            // Determine how many active neighbors this cell has.
-            let activeNeighbors = cellActive(cell.x+1, cell.y+1) +
-                                  cellActive(cell.x+1, cell.y) +
-                                  cellActive(cell.x+1, cell.y-1) +
-                                  cellActive(cell.x, cell.y-1) +
-                                  cellActive(cell.x-1, cell.y-1) +
-                                  cellActive(cell.x-1, cell.y) +
-                                  cellActive(cell.x-1, cell.y+1) +
-                                  cellActive(cell.x, cell.y+1);
+            // Partial workgroups extend beyond the grid for some slider values.
+            let size = vec2u(grid);
+            if (any(cell.xy >= size)) {
+              return;
+            }
+
+            // Wrap neighbors at the edges without unsigned subtraction below zero.
+            let previousCell = (cell.xy + size - vec2u(1u)) % size;
+            let nextCell = (cell.xy + vec2u(1u)) % size;
+            let activeNeighbors = cellActive(previousCell.x, previousCell.y) +
+                                  cellActive(cell.x, previousCell.y) +
+                                  cellActive(nextCell.x, previousCell.y) +
+                                  cellActive(previousCell.x, cell.y) +
+                                  cellActive(nextCell.x, cell.y) +
+                                  cellActive(previousCell.x, nextCell.y) +
+                                  cellActive(cell.x, nextCell.y) +
+                                  cellActive(nextCell.x, nextCell.y);
 
             let i = cellIndex(cell.xy);
 
@@ -319,35 +333,33 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
       const UPDATE_INTERVAL = 200 // Update every 200ms (5 times/sec)
       let step = 0 // Track how many simulation steps have been run
 
-      function render() {
+      const render = (advance: boolean) => {
         canvas.width = canvas.clientWidth * devicePixelRatio
         canvas.height = canvas.clientHeight * devicePixelRatio
 
-        // Start a render pass
         const encoder = device.createCommandEncoder()
 
-        const computePass = encoder.beginComputePass()
+        if (advance) {
+          const computePass = encoder.beginComputePass()
+          computePass.setPipeline(simulationPipeline)
+          computePass.setBindGroup(0, bindGroups[step % 2])
 
-        computePass.setPipeline(simulationPipeline)
-        computePass.setBindGroup(0, bindGroups[step % 2])
-
-        const workgroupCount = Math.ceil(GRID_SIZE / WORKGROUP_SIZE)
-        computePass.dispatchWorkgroups(workgroupCount, workgroupCount)
-
-        computePass.end()
+          const workgroupCount = Math.ceil(GRID_SIZE / WORKGROUP_SIZE)
+          computePass.dispatchWorkgroups(workgroupCount, workgroupCount)
+          computePass.end()
+          step++
+        }
 
         const pass = encoder.beginRenderPass({
           colorAttachments: [
             {
-              view: context!.getCurrentTexture().createView(),
+              view: context.getCurrentTexture().createView(),
               loadOp: 'clear',
               clearValue: { r: 0, g: 0, b: 0, a: 1.0 },
               storeOp: 'store',
             },
           ],
         })
-
-        step++ // Increment the step count
 
         // Draw the grid.
         pass.setPipeline(cellPipeline)
@@ -358,53 +370,46 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
         // End the render pass and submit the command buffer
         pass.end()
         device.queue.submit([encoder.finish()])
-        // requestAnimationFrame(render)
       }
 
-      renderIntervalRef = setInterval(() => {
-        if (pauseRef.current) {
-          return
+      // Draw the initial grid even when the size changes while paused.
+      render(false)
+      renderInterval = window.setInterval(() => {
+        if (pauseRef.current) return
+        try {
+          render(true)
+        } catch {
+          showFallback()
         }
-
-        render()
       }, UPDATE_INTERVAL)
 
-      // render()
-
-      return device
+      const { reason } = await device.lost
+      if (disposed) return
+      window.clearInterval(renderInterval)
+      if (retry && reason !== 'destroyed') return initGOL(false)
+      showFallback()
     }
 
-    initGOL()
-      .then((device) => device.lost)
-      .then((info) => {
-        if (info.reason === 'destroyed') {
-          console.info(`WebGPU device was destroyed intentionally.`)
-        } else {
-          // try again
-          initGOL()
-          console.error(`WebGPU device was lost: ${info.message}`)
-        }
-      })
-
-    return () => {
-      deviceRef?.destroy()
-      clearInterval(renderIntervalRef)
-    }
-  }, [pauseRef, resetCount, gridSizeDebounced])
+    initGOL().catch(showFallback)
+    return dispose
+  }, [resetCount, gridSizeDebounced])
 
   const playPauseRendering = useCallback(() => {
     pauseRef.current = !pauseRef.current
     setIsPaused(pauseRef.current)
   }, [pauseRef, setIsPaused])
 
-  if (error) {
-    throw error
-  }
+  if (unavailable) return <WebGPUUnavailable />
 
   return (
     <>
       <div className="flex justify-center">
-        <canvas ref={canvasRef} className="aspect-square w-2/4"></canvas>
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label="Conway’s Game of Life simulation"
+          className="aspect-square w-2/4"
+        />
       </div>
       <div className="mt-6 flex justify-center">
         <div className="join">
@@ -425,7 +430,7 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
             type="button"
             className="btn join-item"
             onClick={() => {
-              setResetCount(resetCount + 1)
+              setResetCount((count) => count + 1)
               if (isPaused) playPauseRendering()
             }}
           >
@@ -438,6 +443,7 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
         Grid size: {gridSize}
         <input
           type="range"
+          aria-label="Grid size"
           className="range ml-4"
           min="16"
           max="128"
@@ -450,8 +456,8 @@ function WebGPUGameOfLife({ defaultGridSize = 64 }: Props) {
   )
 }
 
-export default withErrorBoundary(WebGPUGameOfLife, {
-  fallback: (
+function WebGPUUnavailable() {
+  return (
     <div className="alert alert-error">
       <svg
         width="48"
@@ -469,8 +475,8 @@ export default withErrorBoundary(WebGPUGameOfLife, {
       </svg>
       <div className="flex flex-col">
         <span>Error</span>
-        <span className="text-content2">Your browser/device doesn't support WebGPU</span>
+        <span className="text-content2">Your browser/device doesn&apos;t support WebGPU</span>
       </div>
     </div>
-  ),
-})
+  )
+}

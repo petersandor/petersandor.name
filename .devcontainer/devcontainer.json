@@ -1,15 +1,14 @@
 {
-  "image": "mcr.microsoft.com/devcontainers/javascript-node:20",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
   "hostRequirements": {
     "memory": "8gb"
   },
-  "waitFor": "onCreateCommand",
-  "updateContentCommand": "yarn",
-  "postCreateCommand": "",
-  "postAttachCommand": "yarn dev",
+  "waitFor": "updateContentCommand",
+  "updateContentCommand": "npm ci",
+  "postAttachCommand": "npm run dev",
   "customizations": {
     "codespaces": {
-      "openFiles": ["data/blog/code-sample.mdx"]
+      "openFiles": ["README.md"]
     },
     "vscode": {
       "settings": {
@@ -20,7 +19,7 @@
   },
   "portsAttributes": {
     "3000": {
-      "label": "Nextjs server",
+      "label": "Next.js server",
       "onAutoForward": "openPreview"
     }
   },

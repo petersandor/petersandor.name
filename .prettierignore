@@ -1,0 +1,3 @@
+# Keep the hand-written MDX layout and archived API responses intact.
+/data/blog/**/*.mdx
+/data/github-calendar/*.json

@@ -1,11 +1,10 @@
+import type { NextRequest } from 'next/server'
 import { NewsletterAPI } from 'pliny/newsletter'
 import siteMetadata from '@/data/siteMetadata'
 
-export const dynamic = 'force-static'
-
-const handler = NewsletterAPI({
-  // @ts-ignore
-  provider: siteMetadata.newsletter.provider,
-})
-
-export { handler as GET, handler as POST }
+export async function POST(request: NextRequest) {
+  if (!siteMetadata.newsletter) {
+    return Response.json({ error: 'Newsletter unavailable' }, { status: 503 })
+  }
+  return NewsletterAPI(request, siteMetadata.newsletter)
+}
